@@ -1,0 +1,360 @@
+
+name: Build THRONE EMPIRE APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Create Android project
+        run: |
+          mkdir -p app/src/main/java/com/throne/empire
+          mkdir -p app/src/main
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "ThroneEmpire"
+          include(":app")
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+              id 'org.jetbrains.kotlin.android' version '2.0.21' apply false
+          }
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+
+          android {
+              namespace 'com.throne.empire'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'com.throne.empire'
+                  minSdk 23
+                  targetSdk 35
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
+                  android:label="THRONE EMPIRE"
+                  android:usesCleartextTraffic="false">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/throne/empire/MainActivity.kt <<'EOF'
+          package com.throne.empire
+
+          import android.app.Activity
+          import android.os.Bundle
+          import android.graphics.Color
+          import android.view.Gravity
+          import android.view.View
+          import android.webkit.WebView
+          import android.widget.*
+          import android.text.InputType
+          import java.security.MessageDigest
+
+          class MainActivity : Activity() {
+
+              private lateinit var root: LinearLayout
+              private var user = ""
+
+              private val day = 86400000L
+
+              private fun accounts() =
+                  getSharedPreferences("accounts", MODE_PRIVATE)
+
+              private fun account() =
+                  getSharedPreferences("account_" + hash(user), MODE_PRIVATE)
+
+              private fun hash(value: String): String {
+                  return MessageDigest.getInstance("SHA-256")
+                      .digest(value.toByteArray())
+                      .joinToString("") { "%02x".format(it) }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  user = getSharedPreferences("session", MODE_PRIVATE)
+                      .getString("user", "") ?: ""
+
+                  if (user.isNotEmpty()) {
+                      showDashboard()
+                  } else {
+                      showLogin()
+                  }
+              }
+
+              private fun setup(title: String) {
+                  root = LinearLayout(this)
+                  root.orientation = LinearLayout.VERTICAL
+                  root.gravity = Gravity.CENTER
+                  root.setPadding(24, 24, 24, 24)
+                  root.setBackgroundColor(Color.rgb(20, 25, 38))
+
+                  val scroll = ScrollView(this)
+                  scroll.addView(root)
+                  setContentView(scroll)
+
+                  val heading = TextView(this)
+                  heading.text = title
+                  heading.textSize = 27f
+                  heading.setTextColor(Color.rgb(218, 180, 95))
+                  heading.gravity = Gravity.CENTER
+                  heading.setPadding(8, 20, 8, 30)
+                  root.addView(heading)
+              }
+
+              private fun label(value: String) {
+                  val t = TextView(this)
+                  t.text = value
+                  t.textSize = 17f
+                  t.setTextColor(Color.WHITE)
+                  t.setPadding(8, 12, 8, 12)
+                  root.addView(t)
+              }
+
+              private fun field(hint: String, password: Boolean = false): EditText {
+                  val e = EditText(this)
+                  e.hint = hint
+                  e.setTextColor(Color.WHITE)
+                  e.setHintTextColor(Color.LTGRAY)
+                  e.setSingleLine(true)
+                  if (password) {
+                      e.inputType = InputType.TYPE_CLASS_TEXT or
+                          InputType.TYPE_TEXT_VARIATION_PASSWORD
+                  }
+                  root.addView(e)
+                  return e
+              }
+
+              private fun button(value: String, action: () -> Unit) {
+                  val b = Button(this)
+                  b.text = value
+                  b.setOnClickListener { action() }
+                  root.addView(b)
+              }
+
+              private fun showLogin() {
+                  setup("THRONE EMPIRE")
+
+                  label("إنشاء حساب جديد أو تسجيل الدخول")
+                  val name = field("اسم المستخدم")
+                  val pin = field("كلمة المرور", true)
+
+                  button("إنشاء حساب") {
+                      val n = name.text.toString().trim()
+                      val p = pin.text.toString()
+
+                      if (n.isEmpty() || p.length < 4) {
+                          toast("أدخل اسمًا وكلمة مرور من 4 أحرف على الأقل")
+                      } else {
+                          val key = "user_" + hash(n.lowercase())
+                          if (accounts().contains(key)) {
+                              toast("هذا الحساب موجود مسبقًا")
+                          } else {
+                              accounts().edit().putString(key, hash(p)).apply()
+                              user = n
+                              account().edit()
+                                  .putLong("treasury", 1000L)
+                                  .putLong("income", 0L)
+                                  .putLong("last", System.currentTimeMillis())
+                                  .apply()
+                              enter()
+                          }
+                      }
+                  }
+
+                  button("تسجيل الدخول") {
+                      val n = name.text.toString().trim()
+                      val p = pin.text.toString()
+                      val key = "user_" + hash(n.lowercase())
+
+                      if (n.isNotEmpty() &&
+                          accounts().getString(key, "") == hash(p)) {
+                          user = n
+                          enter()
+                      } else {
+                          toast("بيانات الدخول غير صحيحة")
+                      }
+                  }
+              }
+
+              private fun enter() {
+                  getSharedPreferences("session", MODE_PRIVATE)
+                      .edit().putString("user", user).apply()
+                  showDashboard()
+              }
+
+              private fun applyIncome() {
+                  val now = System.currentTimeMillis()
+                  val last = account().getLong("last", now)
+                  val days = (now - last) / day
+
+                  if (days > 0) {
+                      val treasury = account().getLong("treasury", 1000L)
+                      val income = account().getLong("income", 0L)
+
+                      account().edit()
+                          .putLong("treasury", treasury + income * days)
+                          .putLong("last", last + days * day)
+                          .apply()
+                  }
+              }
+
+              private fun showDashboard() {
+                  applyIncome()
+                  setup("THRONE EMPIRE")
+
+                  val treasury = account().getLong("treasury", 1000L)
+                  val income = account().getLong("income", 0L)
+
+                  label("مرحبًا، $user")
+                  label("🏦 الخزينة: $treasury GC")
+                  label("📈 الدخل اليومي: $income GC")
+                  label("كل 24 ساعة تضاف قيمة الدخل اليومي للخزينة.")
+
+                  val newIncome = field("أدخل الدخل اليومي", false)
+                  newIncome.inputType = InputType.TYPE_CLASS_NUMBER
+
+                  button("تحديث الدخل اليومي") {
+                      val amount = newIncome.text.toString().toLongOrNull()
+
+                      if (amount == null || amount < 0) {
+                          toast("أدخل قيمة صحيحة")
+                      } else {
+                          applyIncome()
+                          account().edit()
+                              .putLong("income", amount)
+                              .putLong("last", System.currentTimeMillis())
+                              .apply()
+                          showDashboard()
+                      }
+                  }
+
+                  button("🌍 خريطة العالم") {
+                      showMap()
+                  }
+
+                  button("تسجيل الخروج") {
+                      getSharedPreferences("session", MODE_PRIVATE)
+                          .edit().clear().apply()
+                      user = ""
+                      showLogin()
+                  }
+              }
+
+              private fun showMap() {
+                  setup("خريطة العالم")
+
+                  val web = WebView(this)
+                  web.setBackgroundColor(Color.rgb(20, 25, 38))
+
+                  val html = """
+                  <html>
+                  <body style="background:#141926;color:white;text-align:center">
+                  <h2>WORLD MAP</h2>
+                  <svg viewBox="0 0 700 360"
+                       width="100%" xmlns="http://www.w3.org/2000/svg">
+                    <rect width="700" height="360" fill="#172f45"/>
+                    <g fill="#b9a16c" stroke="#e2c98c" stroke-width="2">
+                      <path d="M70 65 L130 30 205 50 235 95 190 135
+                      165 195 115 185 80 140Z"/>
+                      <path d="M190 200 L230 220 245 280 215 335
+                      185 290 175 240Z"/>
+                      <path d="M300 55 L350 30 405 50 430 95
+                      390 120 360 105 330 145 300 110Z"/>
+                      <path d="M340 145 L390 125 430 165 415 235
+                      380 295 345 260 325 195Z"/>
+                      <path d="M420 55 L500 35 590 75 625 130
+                      565 165 515 145 480 185 435 135Z"/>
+                      <path d="M550 220 L605 205 640 240 610 285
+                      565 275Z"/>
+                    </g>
+                    <g fill="#e9cf87">
+                      <circle cx="170" cy="110" r="5"/>
+                      <circle cx="375" cy="180" r="5"/>
+                      <circle cx="510" cy="105" r="5"/>
+                    </g>
+                  </svg>
+                  <p>خريطة عالم مبسطة تعمل دون إنترنت</p>
+                  </body></html>
+                  """.trimIndent()
+
+                  root.addView(web, LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.MATCH_PARENT, 500
+                  ))
+                  web.loadDataWithBaseURL(
+                      null, html, "text/html", "UTF-8", null
+                  )
+
+                  button("العودة") {
+                      showDashboard()
+                  }
+              }
+
+              private fun toast(message: String) {
+                  Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+              }
+          }
+          EOF
+
+      - name: Build APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: THRONE-EMPIRE-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
